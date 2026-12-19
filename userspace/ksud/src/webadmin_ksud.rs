@@ -33,8 +33,7 @@ impl Backend for KsudBackend {
             "root": true,
             "rootShell": true,
             "managerNotRecognized": false,
-            // 官方 KernelSU 内核没有隐身模式（那是 MapleSU 的专属 ioctl），固定关闭
-            "stealth": false,
+            "stealth": stealth_enabled(),
             "gki": is_gki(&release),
             "lkm": ksucalls::is_lkm(),
             "lateLoad": ksucalls::is_late_load(),
@@ -47,7 +46,7 @@ impl Backend for KsudBackend {
             "model": device_model(),
             "moduleCount": module_ids().len(),
             "superuserCount": ksucalls::allow_list_uids().len(),
-            "stealthCode": "",
+            "stealthCode": stealth_code(),
             "port": real_port(),
         })
     }
@@ -86,14 +85,30 @@ impl Backend for KsudBackend {
             .map_err(|e| format!("{e:#}"))
     }
 
-    #[allow(clippy::unnecessary_wraps)]
-    fn set_stealth(&self, _enable: bool) -> Result<String, String> {
-        Err("当前内核不支持隐身模式".to_string())
+    fn set_stealth(&self, enable: bool) -> Result<String, String> {
+        // 隐身状态在内核里（GET_INFO 不给管理器 App 上报 MANAGER 标志）；
+        // ioctl 权限是 only_manager，ksucalls 会借管理器身份去调。
+        let msg = if enable { "隐身已开启" } else { "隐身已关闭" };
+        ksucalls::stealth_set_authed(enable)
+            .map(|()| msg.to_string())
+            .map_err(|e| format!("{e:#}"))
     }
 
-    #[allow(clippy::unnecessary_wraps)]
-    fn set_stealth_code(&self, _code: &str) -> Result<String, String> {
-        Err("当前内核不支持隐身模式".to_string())
+    fn set_stealth_code(&self, code: &str) -> Result<String, String> {
+        // 拨号密令与 App 的 StealthReceiver 读同一个文件：/data/adb/ksu/stealth_code。
+        // 原子写 + 先收紧 0600 权限，避免掉电 / 被杀时留下空或半截文件导致退不出隐身。
+        const PATH: &str = "/data/adb/ksu/stealth_code";
+        crate::atomic::write_atomic(std::path::Path::new(PATH), code.as_bytes(), Some(0o600))
+            .map_err(|e| format!("写入失败: {e}"))?;
+        if let Err(e) = crate::restorecon::lsetfilecon(PATH, crate::restorecon::KSU_CON) {
+            log_line(&format!("给 {PATH} 打 SELinux 标签失败: {e:#}"));
+        }
+        // 日志只记位数，不记密令本体（密令是退出隐身的保命入口）
+        log_line(&format!(
+            "隐身密令已更新（{} 位数字，日志不记录本体）",
+            code.len()
+        ));
+        Ok(format!("已改成 {code}（退出隐身拨 *{code}#*#*）"))
     }
 
     fn superusers(&self) -> Value {
@@ -750,6 +765,17 @@ const LOG_PATH: &str = "/data/adb/ksu/webadmin.log";
 const STATUS_PATH: &str = "/data/adb/ksu/webadmin.status";
 /// 换端口时新进程的 stdout/stderr 落这里（不再丢进 /dev/null，起不来时能查）
 const SERVE_OUT_PATH: &str = "/data/adb/ksu/webadmin-serve.out";
+
+/// 读内核隐身状态；内核不支持 / 还没认主时按关闭处理（不阻塞状态页）
+fn stealth_enabled() -> bool {
+    ksucalls::stealth_get_authed().unwrap_or(false)
+}
+
+/// 当前拨号密令（退出隐身用）：没有单独设置过就是默认 70707
+fn stealth_code() -> String {
+    std::fs::read_to_string("/data/adb/ksu/stealth_code")
+        .map_or_else(|_| "70707".to_string(), |s| s.trim().to_string())
+}
 
 /// 往日志里追加一行（带时间戳）。超过 64KB 就重开，避免无限增长。
 pub fn log_line(msg: &str) {

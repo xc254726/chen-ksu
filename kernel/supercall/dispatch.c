@@ -18,6 +18,7 @@
 #include "runtime/ksud_boot.h"
 #include "feature/kernel_umount.h"
 #include "manager/manager_identity.h"
+#include "manager/stealth.h"
 #include "selinux/selinux.h"
 #include "infra/file_wrapper.h"
 #include "hook/tp_marker.h"
@@ -55,7 +56,7 @@ static int do_get_info(void __user *arg)
     }
 #endif
 
-    if (is_manager()) {
+    if (is_manager() && !ksu_stealth_is_enabled()) {
         cmd.flags |= KSU_GET_INFO_FLAG_MANAGER;
     }
     if (ksu_late_loaded) {
@@ -90,7 +91,7 @@ static int do_get_info_legacy(void __user *arg)
     }
 #endif
 
-    if (is_manager()) {
+    if (is_manager() && !ksu_stealth_is_enabled()) {
         cmd.flags |= KSU_GET_INFO_FLAG_MANAGER;
     }
     if (ksu_late_loaded) {
@@ -126,6 +127,7 @@ static int do_report_event(void __user *arg)
         services_started = false;
         if (!post_fs_data_lock) {
             post_fs_data_lock = true;
+            ksu_stealth_load();
             if (ksu_late_loaded) {
                 pr_info("post-fs-data skipped (late load)\n");
             } else {
@@ -821,6 +823,34 @@ out:
     return ret;
 }
 
+/*
+ * 隐身模式（chen）。只抑制「上报给 App 的 MANAGER flag」，内核真实权限判定不变，
+ * 所以已认主的管理器仍然能读/写这个开关（放在网页管理器里的开关就靠这一条）。
+ */
+static int do_stealth_get(void __user *arg)
+{
+    struct ksu_stealth_cmd cmd = { 0 };
+
+    cmd.enabled = ksu_stealth_is_enabled() ? 1 : 0;
+
+    if (copy_to_user(arg, &cmd, sizeof(cmd))) {
+        return -EFAULT;
+    }
+
+    return 0;
+}
+
+static int do_stealth_set(void __user *arg)
+{
+    struct ksu_stealth_cmd cmd;
+
+    if (copy_from_user(&cmd, arg, sizeof(cmd))) {
+        return -EFAULT;
+    }
+
+    return ksu_stealth_set(cmd.enabled != 0);
+}
+
 // IOCTL handlers mapping table
 // clang-format off
 static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
@@ -993,6 +1023,18 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .name = "GET_UID_POLICY_EVENT_FD",
         .handler = ksu_uid_policy_get_event_fd,
         .perm_check = manager_or_root
+    },
+    {
+        .cmd = KSU_IOCTL_STEALTH_GET,
+        .name = "STEALTH_GET",
+        .handler = do_stealth_get,
+        .perm_check = only_manager
+    },
+    {
+        .cmd = KSU_IOCTL_STEALTH_SET,
+        .name = "STEALTH_SET",
+        .handler = do_stealth_set,
+        .perm_check = only_manager
     },
     {
         .cmd = 0,

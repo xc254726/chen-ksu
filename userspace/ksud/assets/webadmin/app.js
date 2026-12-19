@@ -332,7 +332,7 @@ function renderStatus(s) {
   c2.appendChild(row("terminal", "root shell", s.rootShell ? "可用" : "不可用",
     true, s.rootShell ? "ok" : "bad"));
   c2.appendChild(row("lock", "安全模式", s.safeMode ? "已开启" : "未开启", true, s.safeMode ? "warn" : "ok"));
-  // 官方内核没有隐身模式：这行开关不显示
+  c2.appendChild(stealthRow(s));
   box.appendChild(c2);
 
   // 服务端口（只读展示：用户 2026-09-17 拍板「照 DickSU 来，地址固定、什么都不要自定义」）
@@ -368,6 +368,46 @@ function renderStatus(s) {
     "地址是固定的（本机才有），不用记、也不用改。手机上任何 App 都能访问这个地址 —— " +
     "不用的时候可以在管理器 App 的设置里把「网页管理器」关掉，关掉后端口就不再监听。"));
   box.appendChild(cAddr);
+
+  // 隐身拨号密令（可自定义）
+  var cCode = el("div", "card");
+  var tCode = el("div", "card-title");
+  tCode.appendChild(ic("dialpad"));
+  tCode.appendChild(el("span", null, "隐身拨号密令"));
+  cCode.appendChild(tCode);
+  cCode.appendChild(row("eye-off", "当前密令", s.stealthCode || "（未读到）"));
+  var editWrap = el("div", "row");
+  var editK = el("div", "k");
+  editK.appendChild(ic("key-round", "ic ic-sm"));
+  editK.appendChild(el("span", null, "改成"));
+  editWrap.appendChild(editK);
+  var inp = el("input");
+  inp.type = "tel";
+  inp.inputMode = "numeric";
+  inp.maxLength = 12;
+  inp.placeholder = "4~12 位数字";
+  inp.value = s.stealthCode || "";
+  inp.className = "code-input";
+  editWrap.appendChild(inp);
+  var save = el("button", "btn primary");
+  save.appendChild(el("span", null, "保存"));
+  save.onclick = function () {
+    if (state.busy) return;
+    var code = (inp.value || "").replace(/[^0-9]/g, "").slice(0, 12);
+    if (code.length < 4) { toast("密令至少 4 位数字"); return; }
+    state.busy = true;
+    post("/api/stealth-code", { code: code }).then(function (r) {
+      toast(r.message || r.error || "已保存");
+      setTimeout(loadStatus, 700);
+    }).catch(function (e) { toast("保存失败：" + e.message); })
+      .then(function () { state.busy = false; });
+  };
+  editWrap.appendChild(save);
+  cCode.appendChild(editWrap);
+  cCode.appendChild(el("div", "hint",
+    "退出隐身：拨号盘输入 *#*#" + (s.stealthCode || "……") + "#*#*。" +
+    "改完立刻生效（网页管理器与 App 读的是同一份密令）。"));
+  box.appendChild(cCode);
 
   // 统计
   var c3 = el("div", "card");

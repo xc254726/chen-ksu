@@ -421,3 +421,20 @@ Java_me_weishu_kernelsu_magica_AppZygotePreload_forkDontCareAndExecKsud(JNIEnv *
     env->ReleaseStringUTFChars(ksud_path, path);
     env->ReleaseStringUTFChars(pkg_name, pkg);
 }
+
+// 隐身模式：1 = 开启，0 = 关闭，-1 = 读不到（内核不支持 / 没被认主）
+extern "C"
+JNIEXPORT jint JNICALL
+Java_me_weishu_kernelsu_Natives_stealthState(JNIEnv *env, jobject thiz) {
+    bool enabled = false;
+    if (!stealth_get(&enabled)) {
+        return -1;
+    }
+    return enabled ? 1 : 0;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_me_weishu_kernelsu_Natives_stealthSet(JNIEnv *env, jobject thiz, jboolean enabled) {
+    return stealth_set(enabled == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
