@@ -1,0 +1,3 @@
+# autoinput 脚本运行在 Android busybox sh / mksh 上，不是纯 POSIX sh：
+# local 可用、SC1091 是运行时相对 source、其余为既有脚本风格提示。
+disable=SC3043,SC1091,SC2034,SC2009,SC2046,SC2086,SC2269

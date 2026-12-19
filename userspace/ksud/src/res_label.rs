@@ -234,8 +234,9 @@ fn device_locale() -> (String, String) {
                     .arg("persist.sys.locale")
                     .output()
                     .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default()
+                    .map_or_else(String::new, |o| {
+                        String::from_utf8_lossy(&o.stdout).trim().to_string()
+                    })
             });
             let mut it = raw.split(['-', '_']);
             let lang = it.next().unwrap_or("").to_ascii_lowercase();
@@ -244,8 +245,7 @@ fn device_locale() -> (String, String) {
             let country = rest
                 .last()
                 .filter(|c| c.len() == 2)
-                .map(|c| c.to_ascii_lowercase())
-                .unwrap_or_default();
+                .map_or_else(String::new, |c| c.to_ascii_lowercase());
             (lang, country)
         })
         .clone()

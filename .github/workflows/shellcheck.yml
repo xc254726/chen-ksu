@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/shellcheck.yml'
       - '**/*.sh'
+      - '.shellcheckrc'
   pull_request:
     branches:
       - 'main'
@@ -15,6 +16,7 @@ on:
     paths:
       - '.github/workflows/shellcheck.yml'
       - '**/*.sh'
+      - '.shellcheckrc'
 
 jobs:
   shellcheck:
@@ -26,4 +28,4 @@ jobs:
         uses: ludeeus/action-shellcheck@2.0.0
         with:
           ignore_names: gradlew
-          ignore_paths: ./userspace/ksud/src/installer.sh ./.github/scripts/setup-rust-build.sh ./manager/app/src/main/assets/autoinput
+          ignore_paths: ./userspace/ksud/src/installer.sh ./.github/scripts/setup-rust-build.sh

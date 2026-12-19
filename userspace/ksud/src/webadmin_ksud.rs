@@ -600,13 +600,13 @@ impl Backend for KsudBackend {
             return Err("会话不存在或已过期".to_string());
         };
         let new_out = {
-            let all = sess.stdout.lock().map(|b| b.clone()).unwrap_or_default();
+            let all = sess.stdout.lock().map_or_else(|_| Vec::new(), |b| b.clone());
             let from = sess.out_cursor.min(all.len());
             sess.out_cursor = all.len();
             all[from..].to_string()
         };
         let new_err = {
-            let all = sess.stderr.lock().map(|b| b.clone()).unwrap_or_default();
+            let all = sess.stderr.lock().map_or_else(|_| Vec::new(), |b| b.clone());
             let from = sess.err_cursor.min(all.len());
             sess.err_cursor = all.len();
             all[from..].to_string()
@@ -781,8 +781,7 @@ fn write_status(extra: &str) {
         pid,
         real_port,
         std::env::current_exe()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default(),
+            .map_or_else(|_| String::new(), |p| p.display().to_string()),
         extra
     );
     let _ = std::fs::write(STATUS_PATH, text);
@@ -1008,8 +1007,7 @@ pub fn sync_if_needed() -> anyhow::Result<bool> {
     let exe = ksud_exe();
     let disk_sha = exe
         .as_ref()
-        .map(|e| file_sha(e).unwrap_or_default())
-        .unwrap_or_default();
+        .map_or_else(String::new, |e| file_sha(e).unwrap_or_default());
     let same = webadmin::ksud_same(&running.bin_sha, &disk_sha);
 
     // ③ 端口对不对？首选端口空着的话，就该待在首选端口上（这样地址才是那个固定地址）
@@ -1269,8 +1267,7 @@ fn process_alive(pid: u32) -> bool {
 
 fn kernel_release() -> String {
     std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+        .map_or_else(|_| String::new(), |s| s.trim().to_string())
 }
 
 /// 从 uname 推 KMI（如 5.10.198-android12-9-… → android12-5.10）
@@ -1342,12 +1339,11 @@ fn module_ids() -> Vec<String> {
     module::list_modules_json()
         .ok()
         .and_then(|t| serde_json::from_str::<Vec<serde_json::Map<String, Value>>>(&t).ok())
-        .map(|v| {
+        .map_or_else(Vec::new, |v| {
             v.iter()
                 .filter_map(|m| m.get("id").and_then(|i| i.as_str()).map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// uid → 包名（读 /data/system/packages.list，ksud 是 root 读得到）
