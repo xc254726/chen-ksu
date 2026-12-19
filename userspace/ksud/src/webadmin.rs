@@ -56,8 +56,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use log::{debug, info, warn};
-// MapleSU W12d：rust-embed 8.x 的 `WebAsset::get` 由 `Embed` trait 提供
-use rust_embed::Embed;
 
 /// 首选端口：沿用 App 版的 18427（不跟 DickSU 的 10240 撞）
 pub const PORT: u16 = 18427;

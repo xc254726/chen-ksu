@@ -1233,11 +1233,7 @@ pub fn parse_exec_options(options_json: &str) -> ExecOptions {
     };
     if let Some(cwd) = v.get("cwd").and_then(|c| c.as_str()) {
         let c = cwd.trim();
-        if !c.is_empty()
-            && c.len() <= 4096
-            && !c.contains('\0')
-            && Path::new(c).is_absolute()
-        {
+        if !c.is_empty() && c.len() <= 4096 && !c.contains('\0') && Path::new(c).is_absolute() {
             out.cwd = Some(c.to_string());
         }
     }
