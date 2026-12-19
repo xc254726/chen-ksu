@@ -600,13 +600,19 @@ impl Backend for KsudBackend {
             return Err("会话不存在或已过期".to_string());
         };
         let new_out = {
-            let all = sess.stdout.lock().map_or_else(|_| Vec::new(), |b| b.clone());
+            let all = sess
+                .stdout
+                .lock()
+                .map_or_else(|_| String::new(), |b| b.clone());
             let from = sess.out_cursor.min(all.len());
             sess.out_cursor = all.len();
             all[from..].to_string()
         };
         let new_err = {
-            let all = sess.stderr.lock().map_or_else(|_| Vec::new(), |b| b.clone());
+            let all = sess
+                .stderr
+                .lock()
+                .map_or_else(|_| String::new(), |b| b.clone());
             let from = sess.err_cursor.min(all.len());
             sess.err_cursor = all.len();
             all[from..].to_string()
@@ -780,8 +786,7 @@ fn write_status(extra: &str) {
         u8::from(cfg.enabled),
         pid,
         real_port,
-        std::env::current_exe()
-            .map_or_else(|_| String::new(), |p| p.display().to_string()),
+        std::env::current_exe().map_or_else(|_| String::new(), |p| p.display().to_string()),
         extra
     );
     let _ = std::fs::write(STATUS_PATH, text);
