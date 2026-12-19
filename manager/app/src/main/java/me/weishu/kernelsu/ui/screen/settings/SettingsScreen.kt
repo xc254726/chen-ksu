@@ -59,6 +59,10 @@ fun SettingPager(
         onSetEnableWebDebugging = viewModel::setEnableWebDebugging,
         onSetAutoJailbreak = viewModel::setAutoJailbreak,
         onSetUseSoftReboot = viewModel::setUseSoftReboot,
+        onOpenAutoInput = { navigator.push(Route.AutoInput) },
+        onSetWebAdminEnabled = viewModel::setWebAdminEnabled,
+        onCopyWebAdminUrl = viewModel::copyWebAdminUrl,
+        onOpenWebAdminUrl = viewModel::openWebAdminUrl,
         onOpenAbout = { navigator.push(Route.About) },
     )
 

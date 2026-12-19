@@ -8,6 +8,7 @@
     <string name="home_lkm_update_available">内嵌 LKM 有可用更新，点击更新</string>
     <string name="home_lkm_custom">自定义</string>
     <string name="home_unsupported">不支持</string>
+    <string name="home_count_unavailable">不可用</string>
     <string name="home_unsupported_reason">KernelSU 现在只支持 GKI 内核，但是你可以为 GKI 设备补丁镜像</string>
     <string name="home_device_model">设备型号</string>
     <string name="home_kernel">内核版本</string>
@@ -125,7 +126,7 @@
     <string name="module_update">更新</string>
     <string name="module_downloading">正在下载模块：%s</string>
     <string name="module_start_downloading">开始下载：%s</string>
-    <string name="new_version_available">发现新版本：%s，点击升级！</string>
+    <string name="new_version_available">发现新版本：%s，点击前往导航网下载！</string>
     <string name="launch_app">启动</string>
     <string name="force_stop_app">强制停止</string>
     <string name="restart_app">重新启动</string>
@@ -370,4 +371,20 @@
     <string name="script_param_below_min">不能小于 %d</string>
     <string name="script_param_above_max">不能大于 %d</string>
     <string name="script_param_invalid">无效的值</string>
+
+    <!-- 自动输入监听 -->
+    <string name="settings_auto_input">自动输入监听</string>
+    <string name="settings_auto_input_summary">按设定节奏自动输入文本（以 root 运行）</string>
+
+    <!-- 网页管理器 -->
+    <string name="webadmin_title">网页管理器</string>
+    <string name="webadmin_summary">在手机浏览器里查看状态、模块、超级用户，可启停/卸载模块（服务跑在 ksud 里，划掉管理器也不会断）</string>
+    <string name="webadmin_copy">复制专属链接</string>
+    <string name="webadmin_copy_summary">复制那条自带访问密钥的完整链接</string>
+    <string name="webadmin_copy_ok">链接已复制，粘贴到浏览器即可</string>
+    <string name="webadmin_copy_fail">复制失败</string>
+    <string name="webadmin_open">用浏览器打开</string>
+    <string name="webadmin_open_summary">点一下直接用本机浏览器打开（不用手抄地址）</string>
+    <string name="webadmin_open_failed">打不开浏览器：%1$s</string>
+    <string name="webadmin_failed">网页管理器切换失败 —— ksud 装了吗？</string>
 </resources>

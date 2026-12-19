@@ -21,12 +21,43 @@ struct Args {
     command: Commands,
 }
 
+/// 网页管理器的子命令
+#[derive(clap::Subcommand, Debug)]
+enum Webadmin {
+    /// 打开（下次开机或 restart 后生效）
+    On,
+    /// 关闭
+    Off,
+    /// 看状态（enabled / token / url）
+    Status,
+    /// 只打印访问地址（**含专属密钥**，直接复制到浏览器就能用）
+    Url,
+    /// 换一把访问密钥（用户忘了/怕泄露时用；老链接立刻失效）
+    ResetToken,
+    /// 在前台跑（调试用；正常由开机流程以脱离会话的方式拉起）
+    Serve {
+        /// 指定监听端口（优先于配置文件；换端口靠它）
+        #[arg(long)]
+        port: Option<u16>,
+    },
+    /// 重启常驻进程（服务"救活"用：先停再起）
+    Restart,
+    /// 确保在跑、且跑的是当前这份 ksud；已经是同一个就不动
+    Sync,
+}
+
 #[derive(clap::Subcommand, Debug)]
 enum Commands {
     /// Manage KernelSU modules
     Module {
         #[command(subcommand)]
         command: Module,
+    },
+
+    /// 内置网页管理器（跑在 ksud 里，不依赖 App）
+    Webadmin {
+        #[command(subcommand)]
+        command: Webadmin,
     },
 
     /// Trigger `post-fs-data` event
@@ -528,6 +559,60 @@ pub fn run() -> Result<()> {
     log::info!("command: {:?}", cli.command);
 
     let result = match cli.command {
+        Commands::Webadmin { command } => match command {
+            Webadmin::On => {
+                crate::webadmin_ksud::set_enabled(true)?;
+                crate::webadmin_ksud::ensure_running()?;
+                println!("网页管理器：已开启（ksud 常驻，不依赖 App）");
+                println!("{}", crate::webadmin::url());
+                Ok(())
+            }
+            Webadmin::Off => {
+                crate::webadmin_ksud::set_enabled(false)?;
+                crate::webadmin_ksud::stop_running()?;
+                println!("网页管理器：已关闭");
+                Ok(())
+            }
+            Webadmin::Status => {
+                println!("{}", crate::webadmin_ksud::status_text());
+                Ok(())
+            }
+            Webadmin::Url => {
+                // 这条命令的 stdout 含访问密钥，绝不要重定向进日志文件
+                println!("{}", crate::webadmin::url());
+                Ok(())
+            }
+            Webadmin::ResetToken => {
+                let url = crate::webadmin_ksud::reset_token_url()?;
+                println!("网页管理器：访问密钥已重置（旧链接立即失效）");
+                println!("{url}");
+                Ok(())
+            }
+            Webadmin::Sync => {
+                let restarted = crate::webadmin_ksud::sync_if_needed()?;
+                println!(
+                    "网页管理器：{}",
+                    if restarted {
+                        "ksud 换过版本（或本来没在跑），已确保新版在跑"
+                    } else {
+                        "已在运行且就是当前版本，没动它"
+                    }
+                );
+                Ok(())
+            }
+            Webadmin::Restart => {
+                crate::webadmin_ksud::set_enabled(true)?;
+                let ok = crate::webadmin_ksud::restart()?;
+                println!(
+                    "网页管理器：已重启（{}）",
+                    if ok { "在跑" } else { "拉起失败" }
+                );
+                Ok(())
+            }
+            Webadmin::Serve { port } => {
+                crate::webadmin_ksud::serve_forever(port);
+            }
+        },
         Commands::PostFsData => init_event::on_post_fs_data(),
         Commands::BootCompleted => {
             init_event::on_boot_completed();

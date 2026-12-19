@@ -146,6 +146,9 @@ pub fn on_post_fs_data() -> Result<()> {
 
     run_stage("post-mount", wait);
 
+    // 网页管理器：配置里开着就确保常驻服务（`ksud webadmin serve`）在跑
+    crate::webadmin_ksud::start_if_enabled();
+
     std::env::set_current_dir("/").with_context(|| "failed to chdir to /")?;
 
     Ok(())

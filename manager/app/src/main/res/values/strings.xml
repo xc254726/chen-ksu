@@ -8,6 +8,7 @@
     <string name="home_lkm_update_available">A newer bundled LKM is available. Tap to update.</string>
     <string name="home_lkm_custom">Custom</string>
     <string name="home_unsupported">Unsupported</string>
+    <string name="home_count_unavailable">Unavailable</string>
     <string name="home_unsupported_reason">KernelSU only supports GKI kernels now, but you can patch the image for GKI devices.</string>
     <string name="home_device_model">Device model</string>
     <string name="home_kernel">Kernel version</string>
@@ -140,7 +141,7 @@
     <string name="module_downloading">Downloading module: %s</string>
     <string name="module_start_downloading">Start downloading: %s</string>
     <string name="module_action_success">Module action executed successfully.</string>
-    <string name="new_version_available">New version %s is available, click to upgrade!</string>
+    <string name="new_version_available">New version %s is available, tap to download from the site!</string>
     <string name="launch_app">Launch</string>
     <string name="force_stop_app">Force stop</string>
     <string name="restart_app">Restart</string>
@@ -376,4 +377,20 @@
     <string name="script_param_below_min">Must be at least %d</string>
     <string name="script_param_above_max">Must be at most %d</string>
     <string name="script_param_invalid">Invalid value</string>
+
+    <!-- 自动输入监听 -->
+    <string name="settings_auto_input">Auto input listener</string>
+    <string name="settings_auto_input_summary">Automatically types text at a set rhythm (runs with root)</string>
+
+    <!-- 网页管理器 -->
+    <string name="webadmin_title">Web manager</string>
+    <string name="webadmin_summary">View status, modules and superusers in your phone browser; enable/disable or uninstall modules (the service runs inside ksud, so closing this app will not stop it)</string>
+    <string name="webadmin_copy">Copy private link</string>
+    <string name="webadmin_copy_summary">Copy the full link that already carries the access key</string>
+    <string name="webadmin_copy_ok">Link copied — paste it into the browser</string>
+    <string name="webadmin_copy_fail">Copy failed</string>
+    <string name="webadmin_open">Open in browser</string>
+    <string name="webadmin_open_summary">Open the link directly in the built-in browser (no need to type the address)</string>
+    <string name="webadmin_open_failed">Could not open browser: %1$s</string>
+    <string name="webadmin_failed">Failed to switch web manager — is ksud installed?</string>
 </resources>

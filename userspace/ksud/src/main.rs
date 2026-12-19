@@ -62,6 +62,14 @@ mod sulog;
 mod unload;
 #[cfg(target_os = "android")]
 mod utils;
+// 网页管理器纯 HTTP 层（故意不加 cfg，宿主也能编/测）
+mod webadmin;
+#[cfg(target_os = "android")]
+mod webadmin_ksud;
+// 跨平台原子写小工具（webadmin 用）
+mod atomic;
+// 从 APK 解析应用名（module::packages_info 用）
+mod res_label;
 
 #[cfg(target_os = "android")]
 #[allow(nonstandard_style, unused, unsafe_op_in_unsafe_fn)]

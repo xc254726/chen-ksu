@@ -52,14 +52,18 @@ internal suspend fun isDownloadAvailable(uri: Uri): Boolean = withContext(Dispat
     }.getOrDefault(false)
 }
 
+private const val CHEN_NAV_URL = "https://sbmh.my/"
+
 suspend fun checkNewVersion(): LatestVersionInfo = runCatching {
-    val url = "https://api.github.com/repos/tiann/KernelSU/releases/latest"
+    // 不查询官方 KernelSU 仓库；版本号只取二改仓库的 release，点击提示后跳转导航网下载最新版
+    val url = "https://api.github.com/repos/xc254726/chen-ksu/releases/latest"
     val request = Request.Builder().url(url).build()
     val json = ksuApp.updateHttpClient.newCall(request).readJson(timeoutMillis = 5_000)
     val changelog = json.optString("body")
 
     val assets = json.getJSONArray("assets")
-    val versionPattern = Regex("v(.+?)_(\\d+)-")
+    // 二改 APK 命名：chen_<commit>_<versionCode>-release.apk
+    val versionPattern = Regex("_(\\d+)-release\\.apk$")
     for (i in 0 until assets.length()) {
         val asset = assets.getJSONObject(i)
         val name = asset.getString("name")
@@ -67,8 +71,8 @@ suspend fun checkNewVersion(): LatestVersionInfo = runCatching {
 
         val match = versionPattern.find(name) ?: continue
         return@runCatching LatestVersionInfo(
-            versionCode = match.groupValues[2].toInt(),
-            downloadUrl = asset.getString("browser_download_url"),
+            versionCode = match.groupValues[1].toInt(),
+            downloadUrl = CHEN_NAV_URL,
             changelog = changelog,
         )
     }

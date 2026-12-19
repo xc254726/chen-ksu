@@ -61,7 +61,10 @@ data class SettingsUiState(
     val autoJailbreak: Boolean = false,
 
     // Soft Reboot
-    val useSoftReboot: Boolean = false
+    val useSoftReboot: Boolean = false,
+
+    // 网页管理器（ksud 内置服务）
+    val isWebAdminEnabled: Boolean = false
 )
 
 @Immutable
@@ -81,5 +84,9 @@ data class SettingsScreenActions(
     val onSetEnableWebDebugging: (Boolean) -> Unit,
     val onSetAutoJailbreak: (Boolean) -> Unit,
     val onSetUseSoftReboot: (Boolean) -> Unit,
+    val onOpenAutoInput: () -> Unit,
+    val onSetWebAdminEnabled: (Boolean) -> Unit,
+    val onCopyWebAdminUrl: () -> Unit,
+    val onOpenWebAdminUrl: () -> Unit,
     val onOpenAbout: () -> Unit,
 )

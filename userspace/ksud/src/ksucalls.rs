@@ -465,3 +465,258 @@ pub fn set_ksu_no_new_privs() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+// 网页管理器（webadmin）依赖的 ksucalls 辅助函数
+// ══════════════════════════════════════════════════════════════════════════
+
+pub fn allow_list_uids() -> Vec<u32> {
+    list_uids(true)
+}
+
+/// 有"非 root 配置"的 uid 列表（allow_su == false 的那些条目）。
+pub fn deny_list_uids() -> Vec<u32> {
+    list_uids(false)
+}
+
+fn list_uids(allow: bool) -> Vec<u32> {
+    list_uids_checked(allow).unwrap_or_default()
+}
+
+fn list_uids_checked(allow: bool) -> anyhow::Result<Vec<u32>> {
+    use ksu_uapi::{
+        KSU_IOCTL_NEW_GET_ALLOW_LIST, KSU_IOCTL_NEW_GET_DENY_LIST, ksu_new_get_allow_list_cmd,
+    };
+    let req = if allow {
+        KSU_IOCTL_NEW_GET_ALLOW_LIST
+    } else {
+        KSU_IOCTL_NEW_GET_DENY_LIST
+    };
+    // 先问总数
+    let mut probe: ksu_new_get_allow_list_cmd = unsafe { std::mem::zeroed() };
+    probe.count = 0;
+    ksuctl(req, &raw mut probe)?;
+    let total = probe.total_count as usize;
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    // 结构体尾部是柔性数组（uids[0]），所以手工多分配 total*4 字节。
+    // 必须按 u32 分配：Vec<u8> 只保证 1 字节对齐。
+    let base = std::mem::size_of::<ksu_new_get_allow_list_cmd>();
+    let total = total.min(4096);
+    let need = base + total * std::mem::size_of::<u32>();
+    let mut buf: Vec<u32> = vec![0; need.div_ceil(std::mem::size_of::<u32>())];
+    let cmd = buf.as_mut_ptr().cast::<ksu_new_get_allow_list_cmd>();
+    unsafe {
+        (*cmd).count = total as u16;
+        (*cmd).total_count = 0;
+    }
+    ksuctl(req, cmd)?;
+    let n = unsafe { (*cmd).count as usize }.min(total);
+    let ptr = unsafe { (*cmd).uids.as_ptr() };
+    Ok(unsafe { std::slice::from_raw_parts(ptr, n) }.to_vec())
+}
+
+/// 读"管理器 App 的 appid"（内核允许 root / 管理器调这个）
+pub fn manager_appid() -> anyhow::Result<u32> {
+    let mut cmd: ksu_uapi::ksu_get_manager_appid_cmd = unsafe { std::mem::zeroed() };
+    ksuctl(ksu_uapi::KSU_IOCTL_GET_MANAGER_APPID, &raw mut cmd)?;
+    Ok(cmd.appid)
+}
+
+// ══════════════════════════════════════════════════════════════════
+// AppProfile（超级用户的"授权 / 撤销 / root 配置"）
+//
+// GET/SET_APP_PROFILE 的权限是 only_manager（见 kernel/supercall/dispatch.c），
+// root 直接调会被 EPERM —— 所以用「fork + setresuid(管理器uid) + 关旧句柄 +
+// 重扫新句柄」的办法：内核在 setresuid 到管理器 uid 时会通过
+// hook/setuid_hook.c 的 is_uid_manager() 分支装一个新的 ksu fd。
+// ══════════════════════════════════════════════════════════════════
+
+/// 入参结构体字节上限（app_profile 是 784 字节，留足余量）
+const MANAGER_IOCTL_MAX: usize = 4096;
+
+/// 以管理器身份跑一次 ioctl。
+///
+/// 返回 `Ok(Some(字节))` = 成功（内核回写后的结构体）；`Ok(None)` = 内核回 `-ENOENT`
+/// （GET 时表示"这个 uid 还没有 profile"，是正常情况，不是错误）。
+///
+/// 子进程不做堆分配（多线程进程 fork 后的安全做法）：
+/// 入参放栈上的定长数组，结果用管道回传。
+/// 退出码：10=切 uid 失败 11=没拿到管理器句柄 12=被内核拒绝 20=-ENOENT 13=回传失败
+fn ioctl_as_manager(req: u32, input: &[u8]) -> anyhow::Result<Option<Vec<u8>>> {
+    anyhow::ensure!(input.len() <= MANAGER_IOCTL_MAX, "入参结构体太大");
+    if unsafe { libc::getuid() == 0 && libc::geteuid() == 0 } {
+        let mut output = input.to_vec();
+        let fd = *DRIVER_FD.get_or_init(|| init_driver_fd().unwrap_or(-1));
+        if fd >= 0 {
+            let ret = unsafe { libc::ioctl(fd as libc::c_int, req as i32, output.as_mut_ptr()) };
+            if ret == 0 {
+                return Ok(Some(output));
+            }
+            let error = io::Error::last_os_error();
+            let errno = error.raw_os_error();
+            if errno == Some(libc::ENOENT) {
+                return Ok(None);
+            }
+            // Older kernels still require the recognized Manager identity.
+            if errno != Some(libc::EPERM) && errno != Some(libc::EACCES) {
+                anyhow::bail!("ksuctl failed: {error}");
+            }
+        }
+    }
+    let appid = manager_appid()?;
+    if appid == u32::MAX || appid == 0 {
+        anyhow::bail!("拿不到管理器 appid");
+    }
+    let inherited = DRIVER_FD.get().copied().unwrap_or(-1);
+    let len = input.len();
+
+    let mut fds = [0i32; 2];
+    unsafe {
+        if libc::pipe(fds.as_mut_ptr()) != 0 {
+            anyhow::bail!("pipe 失败: {}", io::Error::last_os_error());
+        }
+    }
+    let [rd, wr] = fds;
+    let mut out = vec![0u8; len];
+
+    unsafe {
+        let pid = libc::fork();
+        if pid == 0 {
+            // ── 子进程 ──
+            libc::close(rd);
+            let mut buf = [0u8; MANAGER_IOCTL_MAX];
+            std::ptr::copy_nonoverlapping(input.as_ptr(), buf.as_mut_ptr(), len);
+            if libc::setresuid(appid, appid, appid) != 0 {
+                libc::_exit(10);
+            }
+            // 关掉继承来的旧句柄，免得扫到它
+            if inherited >= 0 {
+                libc::close(inherited);
+            }
+            // setresuid 那一刻内核给我们装的新句柄
+            let Ok(Some(fd)) = scan_driver_fd() else {
+                libc::_exit(11);
+            };
+            let ret = libc::ioctl(fd, req as libc::c_int, buf.as_mut_ptr());
+            if ret != 0 {
+                let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                libc::_exit(if errno == libc::ENOENT { 20 } else { 12 });
+            }
+            let mut off = 0usize;
+            while off < len {
+                let n = libc::write(wr, buf.as_ptr().add(off).cast::<libc::c_void>(), len - off);
+                if n <= 0 {
+                    libc::_exit(13);
+                }
+                off += n as usize;
+            }
+            libc::close(wr);
+            libc::_exit(0);
+        } else if pid < 0 {
+            libc::close(rd);
+            libc::close(wr);
+            anyhow::bail!("fork 失败: {}", io::Error::last_os_error());
+        }
+
+        libc::close(wr);
+        // 入参很小（远小于 64KB 管道容量），父进程随后再读不会死锁
+        let mut off = 0usize;
+        while off < len {
+            let n = libc::read(
+                rd,
+                out.as_mut_ptr().add(off).cast::<libc::c_void>(),
+                len - off,
+            );
+            if n <= 0 {
+                break;
+            }
+            off += n as usize;
+        }
+        libc::close(rd);
+        let mut status: libc::c_int = 0;
+        libc::waitpid(pid, &raw mut status, 0);
+        if !libc::WIFEXITED(status) {
+            anyhow::bail!("管理器身份子进程异常退出");
+        }
+        match libc::WEXITSTATUS(status) {
+            0 => {}
+            20 => return Ok(None),
+            c => anyhow::bail!(
+                "ioctl 失败（子进程退出码 {c}: 10=切uid失败 11=没拿到管理器句柄 12=被内核拒绝 13=回传失败）"
+            ),
+        }
+        anyhow::ensure!(off == len, "ioctl 结果回传不完整（{off}/{len}）");
+    }
+    Ok(Some(out))
+}
+
+const fn struct_bytes<T>(v: &T) -> &[u8] {
+    let p = std::ptr::from_ref(v).cast::<u8>();
+    unsafe { std::slice::from_raw_parts(p, std::mem::size_of::<T>()) }
+}
+
+fn struct_from_bytes<T: Copy>(b: &[u8]) -> anyhow::Result<T> {
+    anyhow::ensure!(b.len() >= std::mem::size_of::<T>(), "结构体字节数不足");
+    // 这些都是 C 的 POD 结构（全是整数 / 定长字符数组 / bool），全零是合法初值
+    let mut v: T = unsafe { std::mem::zeroed() };
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            b.as_ptr(),
+            std::ptr::addr_of_mut!(v).cast::<u8>(),
+            std::mem::size_of::<T>(),
+        );
+    }
+    Ok(v)
+}
+
+/// 把 Rust 字符串写进定长 `char[N]`（截断 + 结尾补 0）
+pub fn write_cstr(buf: &mut [libc::c_char], s: &str) {
+    let n = s.len().min(buf.len().saturating_sub(1));
+    for (i, b) in s.as_bytes()[..n].iter().enumerate() {
+        buf[i] = *b as libc::c_char;
+    }
+    if let Some(last) = buf.get_mut(n) {
+        *last = 0;
+    }
+}
+
+/// 读某个 App 的 AppProfile。
+///
+/// `Ok(None)` = 内核里没有这个 uid 的条目（= 没授权过、也没单独配过），
+/// 此时界面按"默认值"展示（不给 root、非 root 用默认）。
+pub fn get_app_profile(uid: u32, key: &str) -> anyhow::Result<Option<ksu_uapi::app_profile>> {
+    let mut cmd: ksu_uapi::ksu_get_app_profile_cmd = unsafe { std::mem::zeroed() };
+    cmd.profile.version = ksu_uapi::KSU_APP_PROFILE_VER;
+    cmd.profile.curr_uid = uid as i32;
+    write_cstr(&mut cmd.profile.key[..], key);
+    match ioctl_as_manager(ksu_uapi::KSU_IOCTL_GET_APP_PROFILE, struct_bytes(&cmd))? {
+        None => Ok(None),
+        Some(out) => {
+            let got: ksu_uapi::ksu_get_app_profile_cmd = struct_from_bytes(&out)?;
+            Ok(Some(got.profile))
+        }
+    }
+}
+
+/// 写 AppProfile（授权 / 撤销 root、改 root 配置都走这里）
+pub fn set_app_profile(profile: &ksu_uapi::app_profile) -> anyhow::Result<()> {
+    let mut cmd: ksu_uapi::ksu_set_app_profile_cmd = unsafe { std::mem::zeroed() };
+    cmd.profile = *profile;
+    match ioctl_as_manager(ksu_uapi::KSU_IOCTL_SET_APP_PROFILE, struct_bytes(&cmd))? {
+        Some(_) => Ok(()),
+        None => anyhow::bail!("内核说没有这个 profile"),
+    }
+}
+
+/// 从定长 `char[N]` 读回 Rust 字符串
+#[allow(clippy::unnecessary_cast)]
+pub fn read_cstr(buf: &[libc::c_char]) -> String {
+    let bytes: Vec<u8> = buf
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).to_string()
+}

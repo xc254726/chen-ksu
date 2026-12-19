@@ -150,6 +150,45 @@ fun SettingPagerMiuix(
                                 .padding(top = 12.dp)
                                 .fillMaxWidth(),
                         ) {
+                            ArrowPreference(
+                                title = stringResource(id = R.string.settings_auto_input),
+                                summary = stringResource(id = R.string.settings_auto_input_summary),
+                                onClick = actions.onOpenAutoInput
+                            )
+                        }
+
+                        Card(
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .fillMaxWidth(),
+                        ) {
+                            SwitchPreference(
+                                title = stringResource(id = R.string.webadmin_title),
+                                summary = stringResource(id = R.string.webadmin_summary),
+                                checked = uiState.isWebAdminEnabled,
+                                onCheckedChange = actions.onSetWebAdminEnabled
+                            )
+                            ArrowPreference(
+                                title = stringResource(id = R.string.webadmin_copy),
+                                summary = stringResource(id = R.string.webadmin_copy_summary),
+                                enabled = uiState.isWebAdminEnabled,
+                                onClick = actions.onCopyWebAdminUrl
+                            )
+                            ArrowPreference(
+                                title = stringResource(id = R.string.webadmin_open),
+                                summary = stringResource(id = R.string.webadmin_open_summary),
+                                enabled = uiState.isWebAdminEnabled,
+                                onClick = actions.onOpenWebAdminUrl
+                            )
+                        }
+                    }
+
+                    KsuIsValid {
+                        Card(
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .fillMaxWidth(),
+                        ) {
                             val suCompatModeItems = listOf(
                                 stringResource(id = R.string.settings_mode_enable_by_default),
                                 stringResource(id = R.string.settings_mode_disable_until_reboot),

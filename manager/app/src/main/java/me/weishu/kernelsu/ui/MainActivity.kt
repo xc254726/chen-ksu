@@ -86,6 +86,7 @@ import me.weishu.kernelsu.ui.navigation3.Route
 import me.weishu.kernelsu.ui.navigation3.rememberNavigator
 import me.weishu.kernelsu.ui.screen.about.AboutScreen
 import me.weishu.kernelsu.ui.screen.appprofile.AppProfileScreen
+import me.weishu.kernelsu.ui.screen.autoinput.AutoInputScreen
 import me.weishu.kernelsu.ui.screen.colorpalette.ColorPaletteScreen
 import me.weishu.kernelsu.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import me.weishu.kernelsu.ui.screen.flash.FlashScreen
@@ -142,6 +143,12 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         splashStartedAt = SystemClock.uptimeMillis()
         super.onCreate(savedInstanceState)
+        // 卡密门禁兜底：桌面入口已先走 GateActivity，这里挡住非入口路径（am start / 外部 intent 等）
+        if (!me.weishu.kernelsu.ui.gate.Gate.passed(this)) {
+            startActivity(Intent(this, me.weishu.kernelsu.ui.gate.GateActivity::class.java))
+            finish()
+            return
+        }
         splashScreen.setKeepOnScreenCondition {
             !contentReady || SystemClock.uptimeMillis() - splashStartedAt < splashAnimationDurationMs
         }
@@ -292,6 +299,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             }
+                            entry<Route.AutoInput>(swipeDismiss = swipeDismiss) { AutoInputScreen() }
                             entry<Route.Home>(swipeDismiss = swipeDismiss) { mainScreenEntry(it) }
                             entry<Route.SuperUser>(swipeDismiss = swipeDismiss) { mainScreenEntry(it) }
                             entry<Route.Module>(swipeDismiss = swipeDismiss) { mainScreenEntry(it) }
@@ -483,7 +491,7 @@ fun MainScreen(
                     val isCurrentPage = page == settledPage
                     MainPagerPage(page, uiMode, railAnimating) {
                         when (page) {
-                            0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
+                            0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage, moduleEnabledCount = moduleUiState.modules.count { it.enabled })
                             1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
                             2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage, moduleViewModel)
                             3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)

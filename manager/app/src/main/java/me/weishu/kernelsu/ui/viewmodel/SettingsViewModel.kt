@@ -18,6 +18,7 @@ import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ksuApp
 import me.weishu.kernelsu.ui.screen.settings.SettingsUiState
 import me.weishu.kernelsu.ui.theme.ColorMode
+import me.weishu.kernelsu.ui.util.WebAdminCli
 
 class SettingsViewModel(
     private val repo: SettingsRepository = SettingsRepositoryImpl()
@@ -90,6 +91,7 @@ class SettingsViewModel(
             val autoJailbreak = repo.autoJailbreak
             val useSoftReboot = repo.useSoftReboot
             val isLateLoadMode = Natives.isLateLoadMode
+            val isWebAdminEnabled = withContext(Dispatchers.IO) { WebAdminCli.isEnabled() }
 
             _uiState.update {
                 it.copy(
@@ -129,6 +131,7 @@ class SettingsViewModel(
                     autoJailbreak = autoJailbreak,
                     useSoftReboot = useSoftReboot,
                     isLateLoadMode = isLateLoadMode,
+                    isWebAdminEnabled = isWebAdminEnabled,
                 )
             }
         }
@@ -362,6 +365,48 @@ class SettingsViewModel(
             if (repo.setAdbRootEnabled(enabled)) {
                 repo.execKsudFeatureSave()
                 _uiState.update { it.copy(isAdbRootEnabled = enabled) }
+            }
+        }
+    }
+
+    fun setWebAdminEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (WebAdminCli.setEnabled(enabled)) {
+                _uiState.update { it.copy(isWebAdminEnabled = enabled) }
+            } else {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(ksuApp, R.string.webadmin_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun copyWebAdminUrl() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val url = WebAdminCli.url()
+            val ok = url.isNotBlank() && WebAdminCli.copyUrl(ksuApp, url)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    ksuApp,
+                    if (ok) R.string.webadmin_copy_ok else R.string.webadmin_copy_fail,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    fun openWebAdminUrl() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val url = WebAdminCli.url()
+            val error = WebAdminCli.openInBrowser(ksuApp, url)
+            if (error != null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        ksuApp,
+                        ksuApp.getString(R.string.webadmin_open_failed, error),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }

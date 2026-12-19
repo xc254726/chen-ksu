@@ -1205,3 +1205,389 @@ pub fn get_managed_features() -> Result<HashMap<String, Vec<String>>> {
 
     Ok(managed_features_map)
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+// 网页管理器（webadmin）的模块执行 API
+// ══════════════════════════════════════════════════════════════════════════
+
+/// 模块网页传过来的执行选项（对齐 KernelSU 的 `options`：`cwd` 与 `env`）。
+///
+/// 管理器 App 是把它们拼进 shell 命令行（`cd x; export K=V;`）；
+/// 我们直接设 `current_dir()` / `envs()` —— 语义一样，但不会因为路径或环境变量里
+/// 带空格、引号、`;` 而被 shell 拆开（免注入）。
+#[derive(Default, Clone, Debug)]
+pub struct ExecOptions {
+    pub cwd: Option<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// 解析模块网页给的 options JSON（坏 JSON 当空处理）
+pub fn parse_exec_options(options_json: &str) -> ExecOptions {
+    let mut out = ExecOptions::default();
+    let trimmed = options_json.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return out;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return out;
+    };
+    if let Some(cwd) = v.get("cwd").and_then(|c| c.as_str()) {
+        let c = cwd.trim();
+        if !c.is_empty()
+            && c.len() <= 4096
+            && !c.contains('\0')
+            && Path::new(c).is_absolute()
+        {
+            out.cwd = Some(c.to_string());
+        }
+    }
+    if let Some(env) = v.get("env").and_then(|e| e.as_object()) {
+        for (k, val) in env {
+            // 环境变量名必须合法；值限长（别让模块塞几百 MB 进来）
+            let name_ok = !k.is_empty()
+                && k.len() <= 128
+                && k.chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !name_ok {
+                warn!("模块网页给的 env 名字不合法，已忽略：{k}");
+                continue;
+            }
+            let sval = match val {
+                serde_json::Value::String(sv) => sv.clone(),
+                other => other.to_string(),
+            };
+            if sval.len() > 8192 || sval.contains('\0') {
+                warn!("模块网页给的 env 值太长或含 NUL，已忽略：{k}");
+                continue;
+            }
+            out.env.push((k.clone(), sval));
+        }
+    }
+    out
+}
+
+/// 跑一段 busybox sh 并把 stdout/stderr 抓回来（网页管理器要显示输出）。
+///
+/// 与 `exec_script` 的区别：这里不继承调用方的标准输出，而是开管道读回来；
+/// 并且带超时 —— 超时会杀掉整个进程组（脚本里 fork 的子进程也一起收掉）。
+fn run_busybox_capture(
+    args: &[&str],
+    cwd: &Path,
+    module_id: Option<&str>,
+    timeout: std::time::Duration,
+    extra_env: &[(String, String)],
+) -> Result<(i32, String, String)> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    let mut command = &mut Command::new(assets::BUSYBOX_PATH);
+    #[cfg(unix)]
+    {
+        command = unsafe {
+            command.pre_exec(|| {
+                detach_process_group(true);
+                switch_cgroups();
+                Ok(())
+            })
+        };
+    }
+    let mut child = command
+        .current_dir(cwd)
+        .args(args)
+        .envs(get_common_script_envs(module_id))
+        .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| anyhow!("跑不起来 {args:?}: {e}"))?;
+    let pid = child.id();
+
+    // stdout / stderr 各用一个线程读，免得管道写满把子进程卡死
+    let h_out = child.stdout.take().map(|mut o| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = o.read_to_string(&mut s);
+            s
+        })
+    });
+    let h_err = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = e.read_to_string(&mut s);
+            s
+        })
+    });
+
+    let start = std::time::Instant::now();
+    let mut code: i32 = -1;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                code = st.code().unwrap_or(-1);
+                break;
+            }
+            Ok(None) => {
+                if start.elapsed() > timeout {
+                    timed_out = true;
+                    // 负号 = 杀整个进程组
+                    unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+
+    let stdout = h_out.and_then(|h| h.join().ok()).unwrap_or_default();
+    let mut stderr = h_err.and_then(|h| h.join().ok()).unwrap_or_default();
+    if timed_out {
+        use std::fmt::Write as _;
+        let _ = write!(stderr, "\n[超时 {} 秒，已强制结束]", timeout.as_secs());
+    }
+    Ok((code, stdout, stderr))
+}
+
+/// 列出已安装的包名（`kind`：user=第三方 / system=系统 / 其它=全部）
+/// —— 给模块网页的 `ksu.listPackages()` 用
+pub fn list_package_names(kind: &str) -> Result<Vec<String>> {
+    let flag = match kind {
+        "user" => " -3",
+        "system" => " -s",
+        _ => "",
+    };
+    let cmd = format!("/system/bin/pm list packages{flag}");
+    let (code, out, err) = run_busybox_capture(
+        &["sh", "-c", cmd.as_str()],
+        Path::new("/"),
+        None,
+        std::time::Duration::from_secs(30),
+        &[],
+    )?;
+    ensure!(code == 0, "pm list packages 失败（{code}）：{err}");
+    let mut names: Vec<String> = out
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("package:"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// 一批包的详细信息（给模块网页的 `ksu.getPackagesInfo()` 用）。
+///
+/// 应用名（appLabel）自己解析 APK 里的 `<application android:label>`（拿不到就退回包名）。
+pub fn packages_info(names: &[String]) -> Result<Vec<serde_json::Value>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    // 包名逐个校验（要拼进 shell，必须挡住注入）
+    let safe: Vec<&String> = names
+        .iter()
+        .filter(|n| {
+            !n.is_empty()
+                && n.len() <= 255
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+        })
+        .collect();
+
+    // ① 一次拿到「包名 → uid + APK 路径」和系统包名单（判断 isSystem）
+    let (uid_map, apk_map, system_set) = {
+        let (code, out, _) = run_busybox_capture(
+            &["sh", "-c", "/system/bin/pm list packages -U -f"],
+            Path::new("/"),
+            None,
+            std::time::Duration::from_secs(30),
+            &[],
+        )?;
+        let mut uids: HashMap<String, i64> = HashMap::new();
+        let mut apks: HashMap<String, PathBuf> = HashMap::new();
+        if code == 0 {
+            for line in out.lines() {
+                let line = line.trim();
+                let Some(rest) = line.strip_prefix("package:") else {
+                    continue;
+                };
+                let mut it = rest.split_whitespace();
+                let Some(first) = it.next() else { continue };
+                // 带 -f 时是 "路径=包名"，不带时就是包名。
+                // 必须从最后一个 '=' 切：APK 路径里就可能带 '='
+                let (apk, pkg) = match first.rsplit_once('=') {
+                    Some((path, pkg)) => (Some(path), pkg),
+                    None => (None, first),
+                };
+                let uid = it
+                    .find_map(|tok| tok.strip_prefix("uid:"))
+                    .and_then(|v| v.parse::<i64>().ok());
+                if let Some(u) = uid {
+                    uids.insert(pkg.to_string(), u);
+                }
+                if let Some(path) = apk {
+                    apks.insert(pkg.to_string(), PathBuf::from(path));
+                }
+            }
+        }
+        let (scode, sout, _) = run_busybox_capture(
+            &["sh", "-c", "/system/bin/pm list packages -s"],
+            Path::new("/"),
+            None,
+            std::time::Duration::from_secs(30),
+            &[],
+        )?;
+        let mut sys: std::collections::HashSet<String> = std::collections::HashSet::default();
+        if scode == 0 {
+            for line in sout.lines() {
+                if let Some(p) = line.trim().strip_prefix("package:") {
+                    sys.insert(p.trim().to_string());
+                }
+            }
+        }
+        (uids, apks, sys)
+    };
+
+    // ② 一次 shell 把所有包的信息抓回来（比每个包一次 exec 快得多）
+    let mut script = String::new();
+    for n in &safe {
+        script.push_str("/system/bin/echo \"=== ");
+        script.push_str(n);
+        script.push_str("\"; /system/bin/dumpsys package ");
+        script.push_str(n);
+        script.push_str(" 2>/dev/null | /system/bin/grep -E 'versionName=|versionCode=' | /system/bin/head -2; ");
+    }
+    let (_, out, _) = run_busybox_capture(
+        &["sh", "-c", script.as_str()],
+        Path::new("/"),
+        None,
+        std::time::Duration::from_secs(60),
+        &[],
+    )?;
+
+    // ③ 解析
+    let mut result: Vec<serde_json::Value> = Vec::new();
+    let mut cur: Option<String> = None;
+    let mut fields: HashMap<String, String> = HashMap::new();
+    for line in out.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("=== ") {
+            if let Some(prev) = cur.take() {
+                flush_package_info(&prev, &fields, &system_set, &uid_map, &apk_map, &mut result);
+            }
+            fields.clear();
+            cur = Some(name.trim().to_string());
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let k = k.trim();
+            if k == "versionName" || k == "versionCode" || k == "userId" {
+                fields.insert(k.to_string(), v.trim().to_string());
+            }
+        }
+    }
+    if let Some(prev) = cur.take() {
+        flush_package_info(&prev, &fields, &system_set, &uid_map, &apk_map, &mut result);
+    }
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush_package_info(
+    pkg: &str,
+    f: &HashMap<String, String>,
+    sys: &std::collections::HashSet<String>,
+    uids: &HashMap<String, i64>,
+    apks: &HashMap<String, PathBuf>,
+    out: &mut Vec<serde_json::Value>,
+) {
+    if pkg.is_empty() {
+        return;
+    }
+    if f.is_empty() {
+        out.push(serde_json::json!({
+            "packageName": pkg,
+            "error": "Package not found or inaccessible",
+        }));
+        return;
+    }
+    let vcode = f
+        .get("versionCode")
+        .and_then(|s| s.split_whitespace().next())
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
+    let uid = uids.get(pkg).copied();
+    // 应用名：自己解析 APK 里的 `<application android:label>`（拿不到就退回包名）
+    let app_label = apks
+        .get(pkg)
+        .and_then(|p| crate::res_label::label_from_apk(p))
+        .unwrap_or_else(|| pkg.to_string());
+    out.push(serde_json::json!({
+        "packageName": pkg,
+        "appLabel": app_label,
+        "versionName": f.get("versionName").cloned().unwrap_or_default(),
+        "versionCode": vcode,
+        "isSystem": sys.contains(pkg),
+        "uid": uid,
+    }));
+}
+
+/// 网页管理器：跑模块的 `action.sh`，把输出带回去
+pub fn run_action_capture(id: &str) -> Result<(i32, String, String)> {
+    validate_module_id(id)?;
+    let path = Path::new(defs::MODULE_DIR)
+        .join(id)
+        .join(defs::MODULE_ACTION_SH);
+    ensure!(path.exists(), "这个模块没有动作脚本（action.sh）");
+    ksucalls::ensure_uapi_version_matched()?;
+    info!("run action capture: {}", path.display());
+    run_busybox_capture(
+        &["sh", path.to_string_lossy().as_ref()],
+        path.parent().unwrap_or_else(|| Path::new("/")),
+        Some(id),
+        std::time::Duration::from_secs(120),
+        &[],
+    )
+}
+
+/// 模块网页里的 `ksu.exec`：以 root 在模块目录里跑一条命令，把输出带回去
+/// （语义对齐管理器 App 的 WebView 桥：cwd = 模块目录、带 KSU_MODULE 等环境变量）
+pub fn exec_in_module(id: &str, cmd: &str, options_json: &str) -> Result<(i32, String, String)> {
+    validate_module_id(id)?;
+    let dir = Path::new(defs::MODULE_DIR).join(id);
+    ensure!(dir.exists(), "模块目录不存在：{id}");
+    ksucalls::ensure_uapi_version_matched()?;
+    let opts = parse_exec_options(options_json);
+    let cwd = match &opts.cwd {
+        Some(c) => {
+            let p = PathBuf::from(c);
+            ensure!(p.exists(), "options 里的 cwd 不存在：{c}");
+            p
+        }
+        None => dir,
+    };
+    info!(
+        "module webui exec: module={id} cwd={} env={} cmd={cmd}",
+        cwd.display(),
+        opts.env.len()
+    );
+    run_busybox_capture(
+        &["sh", "-c", cmd],
+        &cwd,
+        Some(id),
+        std::time::Duration::from_secs(60),
+        &opts.env,
+    )
+}
+
+/// 模块列表的 JSON 文本（网页管理器直接拿去当 /api/modules 的响应）
+pub fn list_modules_json() -> Result<String> {
+    let modules = list_module(defs::MODULE_DIR);
+    Ok(serde_json::to_string(&modules)?)
+}

@@ -248,6 +248,9 @@ dependencies {
     implementation(libs.xz)
     implementation(libs.protobuf.kotlin.lite)
 
+    // 卡密验证页：把收款/支付链接本地生成二维码
+    implementation("com.google.zxing:core:3.5.3")
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

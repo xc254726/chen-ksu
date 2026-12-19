@@ -24,11 +24,15 @@ import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LayersClear
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -168,6 +172,64 @@ fun SettingPagerMaterial(
                             }
                         )
                     }
+                )
+            }
+
+            KsuIsValid {
+                SegmentedColumn(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+                    content = listOf(
+                        {
+                            val autoInput = stringResource(id = R.string.settings_auto_input)
+                            SegmentedListItem(
+                                onClick = actions.onOpenAutoInput,
+                                headlineContent = { Text(autoInput) },
+                                supportingContent = { Text(stringResource(id = R.string.settings_auto_input_summary)) },
+                                leadingContent = { Icon(Icons.Filled.TouchApp, autoInput) },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        null
+                                    )
+                                }
+                            )
+                        }
+                    )
+                )
+
+                SegmentedColumn(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+                    content = listOf(
+                        {
+                            SegmentedSwitchItem(
+                                icon = Icons.Filled.Language,
+                                title = stringResource(id = R.string.webadmin_title),
+                                summary = stringResource(id = R.string.webadmin_summary),
+                                checked = uiState.isWebAdminEnabled,
+                                onCheckedChange = actions.onSetWebAdminEnabled
+                            )
+                        },
+                        {
+                            val copy = stringResource(id = R.string.webadmin_copy)
+                            SegmentedListItem(
+                                onClick = actions.onCopyWebAdminUrl,
+                                enabled = uiState.isWebAdminEnabled,
+                                headlineContent = { Text(copy) },
+                                supportingContent = { Text(stringResource(id = R.string.webadmin_copy_summary)) },
+                                leadingContent = { Icon(Icons.Filled.Link, copy) }
+                            )
+                        },
+                        {
+                            val open = stringResource(id = R.string.webadmin_open)
+                            SegmentedListItem(
+                                onClick = actions.onOpenWebAdminUrl,
+                                enabled = uiState.isWebAdminEnabled,
+                                headlineContent = { Text(open) },
+                                supportingContent = { Text(stringResource(id = R.string.webadmin_open_summary)) },
+                                leadingContent = { Icon(Icons.Filled.OpenInBrowser, open) }
+                            )
+                        }
+                    )
                 )
             }
 
