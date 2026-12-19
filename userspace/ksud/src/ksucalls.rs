@@ -710,26 +710,6 @@ pub fn set_app_profile(profile: &ksu_uapi::app_profile) -> anyhow::Result<()> {
     }
 }
 
-/// 读隐身模式状态（内核权限只给管理器 uid，这里借管理器身份调）
-pub fn stealth_get_authed() -> anyhow::Result<bool> {
-    let cmd: ksu_uapi::ksu_stealth_cmd = unsafe { std::mem::zeroed() };
-    let Some(out) = ioctl_as_manager(ksu_uapi::KSU_IOCTL_STEALTH_GET, struct_bytes(&cmd))? else {
-        anyhow::bail!("内核不支持隐身模式");
-    };
-    let got: ksu_uapi::ksu_stealth_cmd = struct_from_bytes(&out)?;
-    Ok(got.enabled != 0)
-}
-
-/// 开 / 关隐身模式（内核权限只给管理器 uid，这里借管理器身份调）
-pub fn stealth_set_authed(enabled: bool) -> anyhow::Result<()> {
-    let mut cmd: ksu_uapi::ksu_stealth_cmd = unsafe { std::mem::zeroed() };
-    cmd.enabled = u8::from(enabled);
-    match ioctl_as_manager(ksu_uapi::KSU_IOCTL_STEALTH_SET, struct_bytes(&cmd))? {
-        Some(_) => Ok(()),
-        None => anyhow::bail!("内核不支持隐身模式"),
-    }
-}
-
 /// 从定长 `char[N]` 读回 Rust 字符串
 #[allow(clippy::unnecessary_cast)]
 pub fn read_cstr(buf: &[libc::c_char]) -> String {

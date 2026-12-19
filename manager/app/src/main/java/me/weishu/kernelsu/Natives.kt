@@ -94,16 +94,6 @@ object Natives {
     external fun setSelinuxHideEnabled(enabled: Boolean): Int
 
     /**
-     * 隐身模式（内核 chen 专属）：读取状态，1 = 开，0 = 关，-1 = 读不到（不支持 / 未认主）。
-     * 开启后内核不再上报 MANAGER 标志，本 App 界面伪装成「未安装」；
-     * 内核侧真实权限不变，所以本 App 仍可把它关掉。
-     */
-    external fun stealthState(): Int
-
-    /** 开 / 关隐身模式；返回内核是否接受 */
-    external fun stealthSet(enabled: Boolean): Boolean
-
-    /**
      * Get the user name for the uid.
      */
     external fun getUserName(uid: Int): String?

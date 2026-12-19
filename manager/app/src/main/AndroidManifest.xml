@@ -138,20 +138,6 @@
                 <action android:name="me.weishu.kernelsu.magica.LAUNCH" />
             </intent-filter>
         </receiver>
-
-        <!--
-            隐身模式退出口：拨号 *#*#&lt;密令&gt;#*#*（默认 70707，网页管理器可改）。
-            故意只声明 scheme、不写 host，所有密令都会送进来由代码比对，不匹配就静默忽略。
-        -->
-        <receiver
-            android:name=".ui.gate.StealthReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SECRET_CODE" />
-
-                <data android:scheme="android_secret_code" />
-            </intent-filter>
-        </receiver>
     </application>
 
 </manifest>

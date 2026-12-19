@@ -249,21 +249,3 @@ bool is_selinux_hide_enabled() {
     }
     return value != 0;
 }
-
-// 隐身模式：只对已被内核认主的管理器 uid 开放（only_manager）
-bool stealth_get(bool *enabled) {
-    struct ksu_stealth_cmd cmd = {};
-    if (ksuctl(KSU_IOCTL_STEALTH_GET, &cmd) != 0) {
-        return false;
-    }
-    if (enabled != nullptr) {
-        *enabled = cmd.enabled != 0;
-    }
-    return true;
-}
-
-bool stealth_set(bool enabled) {
-    struct ksu_stealth_cmd cmd = {};
-    cmd.enabled = enabled ? 1 : 0;
-    return ksuctl(KSU_IOCTL_STEALTH_SET, &cmd) == 0;
-}

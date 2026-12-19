@@ -13,8 +13,7 @@
 // 5: add EVENT_SERVICES with a start/skip result
 // 6: add KSU_IOCTL_LOOKUP_SYMBOLS and KSU_GET_INFO_FLAG_PREINIT; modules.rc and preinit may live under /metadata/vold/ksu
 // 7: UID policy snapshots and change notifications
-// 8: chen stealth mode get/set (KSU_IOCTL_STEALTH_*)
-static const __u32 KERNEL_SU_UAPI_VERSION = 8;
+static const __u32 KERNEL_SU_UAPI_VERSION = 7;
 
 /* Magic numbers for reboot hook to install fd */
 static const __u32 KSU_INSTALL_MAGIC1 = 0xDEADBEEF;
@@ -255,17 +254,5 @@ static const __u32 KSU_IOCTL_LOOKUP_SYMBOLS = _IOW('K', 22, struct ksu_lookup_sy
 static const __u32 KSU_IOCTL_CHECK_FASTBOOTD = _IOC(_IOC_READ, 'K', 23, 0);
 static const __u32 KSU_IOCTL_GET_UID_POLICY_SNAPSHOT = _IOWR('K', 24, struct ksu_get_uid_policy_snapshot_cmd);
 static const __u32 KSU_IOCTL_GET_UID_POLICY_EVENT_FD = _IOW('K', 25, struct ksu_get_uid_policy_event_fd_cmd);
-
-/*
- * 隐身模式（chen）：开启后 GET_INFO 不再向管理器 App 上报 MANAGER 标志，
- * App 界面伪装成「未安装」；内核真实权限不变，所以已认主的管理器仍能读写开关。
- * 权限：only_manager（见 dispatch.c）。
- */
-struct ksu_stealth_cmd {
-    __u8 enabled; /* Input for SET, Output for GET: 1 enabled, 0 disabled */
-};
-
-static const __u32 KSU_IOCTL_STEALTH_GET = _IOR('K', 33, struct ksu_stealth_cmd);
-static const __u32 KSU_IOCTL_STEALTH_SET = _IOW('K', 34, struct ksu_stealth_cmd);
 
 #endif
