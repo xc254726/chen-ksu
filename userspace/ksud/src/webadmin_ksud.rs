@@ -88,11 +88,7 @@ impl Backend for KsudBackend {
     fn set_stealth(&self, enable: bool) -> Result<String, String> {
         // 隐身状态在内核里（GET_INFO 不给管理器 App 上报 MANAGER 标志）；
         // ioctl 权限是 only_manager，ksucalls 会借管理器身份去调。
-        let msg = if enable {
-            "隐身已开启"
-        } else {
-            "隐身已关闭"
-        };
+        let msg = if enable { "隐身已开启" } else { "隐身已关闭" };
         ksucalls::stealth_set_authed(enable)
             .map(|()| msg.to_string())
             .map_err(|e| format!("{e:#}"))
